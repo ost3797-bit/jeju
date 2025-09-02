@@ -60,58 +60,61 @@
     </div>
 
     <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, addDoc, onSnapshot, query, orderBy, serverTimestamp, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+     // Firebase 설정 (복사한 코드 붙여넣기)
+const firebaseConfig = {
+    apiKey: "AIzaSyDdTtTHs6Xv47dmQv3SDZSx_v165LwB9uo",
+    authDomain: "vote-program-50121.firebaseapp.com",
+    projectId: "vote-program-50121",
+    storageBucket: "vote-program-50121.firebasestorage.app",
+    messagingSenderId: "1073279659890",
+    appId: "1:1073279659890:web:9ee03fe14e01b57308f7eb",
+    measurementId: "G-P7ERQ8MG9B"
+};
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
 
-        // Firebase 설정 (환경 변수 사용)
-        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
-        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+let db = null;
+let auth = null;
+let userId = null;
 
-        let db = null;
-        let auth = null;
-        let userId = null;
+// 커스텀 모달 함수
+function showCustomModal(title, message, onOk) {
+    const modalOverlay = document.getElementById('modal-overlay');
+    const modalTitle = document.getElementById('modal-title');
+    const modalMessage = document.getElementById('modal-message');
+    const modalOkBtn = document.getElementById('modal-ok-btn');
 
-        // 커스텀 모달 함수
-        function showCustomModal(title, message, onOk) {
-            const modalOverlay = document.getElementById('modal-overlay');
-            const modalTitle = document.getElementById('modal-title');
-            const modalMessage = document.getElementById('modal-message');
-            const modalOkBtn = document.getElementById('modal-ok-btn');
+    modalTitle.textContent = title;
+    modalMessage.textContent = message;
+    modalOverlay.classList.remove('hidden');
+    modalOverlay.classList.add('flex');
+    const handleOk = () => {
+        modalOverlay.classList.remove('flex');
+        modalOverlay.classList.add('hidden');
+        modalOkBtn.removeEventListener('click', handleOk);
+        if (onOk) onOk();
+    };
+    modalOkBtn.addEventListener('click', handleOk);
+}
 
-            modalTitle.textContent = title;
-            modalMessage.textContent = message;
-            modalOverlay.classList.remove('hidden');
-            modalOverlay.classList.add('flex');
-
-            const handleOk = () => {
-                modalOverlay.classList.remove('flex');
-                modalOverlay.classList.add('hidden');
-                modalOkBtn.removeEventListener('click', handleOk);
-                if (onOk) onOk();
-            };
-            modalOkBtn.addEventListener('click', handleOk);
+// Firebase 초기화 및 인증
+async function initializeFirebase() {
+    try {
+        setLogLevel('Debug');
+        const app = initializeApp(firebaseConfig);
+        db = getFirestore(app);
+        auth = getAuth(app);
+        
+        if (initialAuthToken) {
+            await signInWithCustomToken(auth, initialAuthToken);
+        } else {
+            await signInAnonymously(auth);
         }
-
-        // Firebase 초기화 및 인증
-        async function initializeFirebase() {
-            try {
-                setLogLevel('Debug');
-                const app = initializeApp(firebaseConfig);
-                db = getFirestore(app);
-                auth = getAuth(app);
-                
-                if (initialAuthToken) {
-                    await signInWithCustomToken(auth, initialAuthToken);
-                } else {
-                    await signInAnonymously(auth);
-                }
-            } catch (error) {
-                console.error("Firebase initialization failed:", error);
-                showCustomModal("오류", "Firebase 초기화에 실패했습니다. 관리자에게 문의하세요.");
-            }
-        }
+    } catch (error) {
+        console.error("Firebase initialization failed:", error);
+        showCustomModal("오류", "Firebase 초기화에 실패했습니다. 관리자에게 문의하세요.");
+    }
+}
 
         // Firestore에 데이터 쓰기
         async function writePost(title, content) {
