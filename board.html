@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>학생 게시판</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        .container {
+            max-width: 800px;
+            margin: auto;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 p-4 min-h-screen flex flex-col items-center">
+
+    <div id="modal-overlay" class="fixed inset-0 bg-gray-900 bg-opacity-50 hidden items-center justify-center p-4">
+        <div id="modal-content" class="bg-white rounded-lg p-6 shadow-xl max-w-sm w-full transform transition-all">
+            <h3 id="modal-title" class="text-xl font-bold mb-4 text-center"></h3>
+            <p id="modal-message" class="text-gray-700 text-center mb-6"></p>
+            <div class="flex justify-center space-x-4">
+                <button id="modal-ok-btn" class="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors">확인</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="container bg-white rounded-lg shadow-xl p-6 md:p-8 w-full">
+        <h1 class="text-3xl font-bold text-center text-gray-800 mb-6">학생 게시판</h1>
+        
+        <!-- 게시글 작성 폼 -->
+        <div id="post-form-container" class="bg-gray-50 p-6 rounded-lg mb-6">
+            <h2 class="text-2xl font-semibold text-gray-700 mb-4">새로운 게시글 작성</h2>
+            <form id="post-form" class="space-y-4">
+                <div>
+                    <label for="post-title" class="block text-sm font-medium text-gray-700 mb-1">제목</label>
+                    <input type="text" id="post-title" required class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all">
+                </div>
+                <div>
+                    <label for="post-content" class="block text-sm font-medium text-gray-700 mb-1">내용</label>
+                    <textarea id="post-content" required rows="4" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"></textarea>
+                </div>
+                <div class="flex justify-end">
+                    <button type="submit" class="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors">게시하기</button>
+                </div>
+            </form>
+        </div>
+
+        <!-- 게시글 목록 -->
+        <div class="space-y-4">
+            <h2 class="text-2xl font-semibold text-gray-700">게시글 목록</h2>
+            <div id="posts-container" class="space-y-4">
+                <p class="text-gray-500 text-center">게시글을 불러오는 중...</p>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot, query, orderBy, serverTimestamp, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Firebase 설정 (환경 변수 사용)
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        let db = null;
+        let auth = null;
+        let userId = null;
+
+        // 커스텀 모달 함수
+        function showCustomModal(title, message, onOk) {
+            const modalOverlay = document.getElementById('modal-overlay');
+            const modalTitle = document.getElementById('modal-title');
+            const modalMessage = document.getElementById('modal-message');
+            const modalOkBtn = document.getElementById('modal-ok-btn');
+
+            modalTitle.textContent = title;
+            modalMessage.textContent = message;
+            modalOverlay.classList.remove('hidden');
+            modalOverlay.classList.add('flex');
+
+            const handleOk = () => {
+                modalOverlay.classList.remove('flex');
+                modalOverlay.classList.add('hidden');
+                modalOkBtn.removeEventListener('click', handleOk);
+                if (onOk) onOk();
+            };
+            modalOkBtn.addEventListener('click', handleOk);
+        }
+
+        // Firebase 초기화 및 인증
+        async function initializeFirebase() {
+            try {
+                setLogLevel('Debug');
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+            } catch (error) {
+                console.error("Firebase initialization failed:", error);
+                showCustomModal("오류", "Firebase 초기화에 실패했습니다. 관리자에게 문의하세요.");
+            }
+        }
+
+        // Firestore에 데이터 쓰기
+        async function writePost(title, content) {
+            if (!userId) {
+                console.error("사용자 ID가 없습니다.");
+                showCustomModal("오류", "사용자 정보를 가져올 수 없습니다. 다시 로그인 해주세요.");
+                return;
+            }
+
+            try {
+                const postsCollectionRef = collection(db, `artifacts/${appId}/public/data/posts`);
+                await addDoc(postsCollectionRef, {
+                    title: title,
+                    content: content,
+                    authorId: userId,
+                    createdAt: serverTimestamp()
+                });
+            } catch (e) {
+                console.error("Error adding document: ", e);
+                showCustomModal("오류", "게시글 작성 중 오류가 발생했습니다. 다시 시도해주세요.");
+            }
+        }
+
+        // Firestore에서 실시간으로 데이터 읽기
+        function readPosts() {
+            const postsContainer = document.getElementById('posts-container');
+            if (!postsContainer || !db) {
+                console.error("게시글 컨테이너 또는 DB가 없습니다.");
+                return;
+            }
+            
+            const q = query(collection(db, `artifacts/${appId}/public/data/posts`), orderBy("createdAt", "desc"));
+
+            onSnapshot(q, (snapshot) => {
+                postsContainer.innerHTML = ''; // 기존 게시글 삭제
+                if (snapshot.empty) {
+                    postsContainer.innerHTML = '<p class="text-gray-500 text-center">아직 게시글이 없습니다. 첫 번째 글을 작성해보세요!</p>';
+                } else {
+                    snapshot.forEach((doc) => {
+                        const post = doc.data();
+                        const postElement = document.createElement('div');
+                        postElement.className = 'bg-white p-6 rounded-lg shadow-md';
+                        postElement.innerHTML = `
+                            <h3 class="text-xl font-bold text-gray-800">${post.title}</h3>
+                            <p class="text-gray-600 mt-2">${post.content}</p>
+                            <div class="mt-4 text-xs text-gray-400">
+                                <span>작성자 ID: ${post.authorId}</span>
+                                <span class="ml-4">작성일: ${post.createdAt ? new Date(post.createdAt.toDate()).toLocaleString('ko-KR') : '방금 전'}</span>
+                            </div>
+                        `;
+                        postsContainer.appendChild(postElement);
+                    });
+                }
+            }, (error) => {
+                console.error("Error fetching documents: ", error);
+                showCustomModal("오류", "게시글을 불러오는 중 오류가 발생했습니다. 다시 시도해주세요.");
+            });
+        }
+
+        // 이벤트 리스너
+        document.addEventListener('DOMContentLoaded', () => {
+            const postForm = document.getElementById('post-form');
+
+            // Firebase 초기화 및 인증 상태 리스너
+            initializeFirebase().then(() => {
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        console.log("사용자 인증 성공, UID:", userId);
+                        readPosts();
+                    } else {
+                        console.log("사용자 인증 실패");
+                        showCustomModal("오류", "사용자 인증에 실패했습니다.");
+                    }
+                });
+            });
+
+            // 폼 제출 이벤트 핸들러
+            postForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const postTitleInput = document.getElementById('post-title');
+                const postContentInput = document.getElementById('post-content');
+                const title = postTitleInput.value.trim();
+                const content = postContentInput.value.trim();
+                
+                if (title && content) {
+                    await writePost(title, content);
+                    postTitleInput.value = '';
+                    postContentInput.value = '';
+                } else {
+                    showCustomModal("입력 오류", "제목과 내용을 모두 입력해주세요.");
+                }
+            });
+        });
+    </script>
+</body>
+</html>
